@@ -661,29 +661,19 @@ async function init() {
   await handleIncomingLink();
 }
 
-const NEW_MODEL = `from pythonfmu3 import Fmi3Causality, Fmi3Slave, Fmi3Variability, Float64
+const NEW_MODEL = `from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
 
 
 class MyModel(Fmi3Slave):
+    author = ""
+    description = "A new model"
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.author = ""
-        self.description = "A new model"
-
-        self.time = 0.0
-        self.u = 0.0
-        self.gain = 2.0
-        self.y = 0.0
-
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent, variability=Fmi3Variability.continuous))
-        self.register_variable(Float64("u", causality=Fmi3Causality.input, start=0.0))
-        self.register_variable(Float64("gain", causality=Fmi3Causality.parameter, variability=Fmi3Variability.tunable, start=2.0))
-        self.register_variable(Float64("y", causality=Fmi3Causality.output))
+    u: float = Input(0.0)
+    gain: float = Parameter(2.0, tunable=True)
+    y: float = Output(0.0)
 
     def do_step(self, current_time, step_size):
         self.y = self.gain * self.u
-        self.time = current_time + step_size
         return True
 `;
 
