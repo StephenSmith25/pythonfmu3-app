@@ -34,42 +34,34 @@ Work like an engineer: understand the physics or logic, choose sensible variable
 - list_templates and read_template give working example models. Read one that is close to what you need before writing an unfamiliar kind of model (e.g. thermostat for Boolean outputs, signal_generator for Int32 parameters, surrogate for NumPy, bouncing_ball for events).
 
 ## PythonFMU3 essentials
+Declare each variable in the class body:
 \`\`\`python
-from pythonfmu3 import Fmi3Slave, Fmi3Causality, Fmi3Variability, Fmi3Initial, Float64, Int32, Boolean, String, Unit
+from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
 
-class Tank(Fmi3Slave):              # Co-Simulation
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.author = "..."         # metadata must be set in __init__, not as class attributes
-        self.description = "..."
-        # 1. create every attribute first ...
-        self.time = 0.0
-        self.q_in = 0.0
-        self.area = 2.0
-        self.level = 1.0
-        # 2. ... then register it (the variable name is the attribute name)
-        self.register_units([Unit(name="m", m=1), Unit(name="m3/s", m=3, s=-1), Unit(name="m2", m=2)])
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent, variability=Fmi3Variability.continuous))
-        self.register_variable(Float64("q_in", causality=Fmi3Causality.input, start=0.0, unit="m3/s"))
-        self.register_variable(Float64("area", causality=Fmi3Causality.parameter, variability=Fmi3Variability.tunable, start=2.0, unit="m2"))
-        self.register_variable(Float64("level", causality=Fmi3Causality.output, unit="m"))
+class Tank(Fmi3Slave):                        # Co-Simulation
+    author = "..."                            # metadata: class attributes
+    description = "..."
+
+    q_in: float = Input(0.0, unit="m3/s")     # set by the importer every step
+    area: float = Parameter(2.0, unit="m2", tunable=True)
+    level: float = Output(1.0, unit="m")      # computed by the model
 
     def do_step(self, current_time, step_size):
         self.level += self.q_in / self.area * step_size
-        self.time = current_time + step_size
-        return True                 # False stops the simulation
+        return True                           # False stops the simulation
 \`\`\`
 Rules the checks enforce:
-- Always register a Float64 "time" with causality=independent and variability=continuous, and keep self.time updated.
-- Create the attribute before register_variable, otherwise inputs and parameters get no setter and importers can't set them.
-- Only Float64 may be continuous. Int32, Int64, UInt64, Boolean and String variables need variability=discrete (or fixed/tunable for parameters).
-- Parameters: causality=parameter with variability=fixed (set before the run) or tunable (can change during it). Give inputs and parameters a start value.
-- Outputs are computed; give them initial values in __init__ that are consistent with the inputs.
-- Don't start names with "_".
-- Units: register Unit objects with SI base exponents (kg, m, s, A, K, mol, cd, rad), optional factor/offset (degC is Unit(name="degC", K=1, offset=273.15)), then pass unit="name".
+- Input, Output, Parameter (fixed; tunable=True for tunable), Local and Constant declare variables; inside methods they are plain attributes.
+- The annotation or default picks the type: float is Float64, int Int32, bool Boolean, str String (type=Int64 or type=UInt64 for 64-bit). A NumPy array default (np.zeros(10)) makes a fixed-size array.
+- A "time" variable is registered automatically: don't declare or register it. Updating self.time in do_step is optional.
+- Units are strings such as "m3/s", "W/(m2.K)", "kPa" or "degC" and get their definitions automatically.
+- Give inputs and parameters sensible defaults: they are the start values. Give outputs initial values consistent with the inputs.
+- name= sets an FMI name that differs from the attribute (such as "tank.level"). Don't start attribute names with "_".
 - Exactly one model class per file.
 
-Model Exchange (continuous states solved by the importer): inherit Fmi3SlaveBase and ModelExchange (add CoSimulation too to support both). For each state register the state (e.g. "x", output or local, continuous, initial=Fmi3Initial.exact, start=...) and its derivative ("derx", local, continuous, derivative=<value reference of x>). Value references are assigned 0, 1, 2 ... in registration order, so with time first, x is 1. Implement get_continuous_state_derivatives() returning the derivatives in the same order the states were registered. For events, pass has_event_indicator=True when registering a variable, implement get_event_indicators() and update_discrete_states() returning Fmi3UpdateDiscreteStatesResult (see the bouncing_ball template). Co-Simulation models are simpler: integrate inside do_step (use sub-steps or RK4 for stiff or fast dynamics).
+Model Exchange (continuous states solved by the importer): inherit Fmi3SlaveBase and ModelExchange (add CoSimulation to support both). Declare each continuous state with State(start, unit=...): it also creates the derivative der(x), which you set as self.der_x. Implement get_continuous_state_derivatives() setting and returning the derivatives in the order the states are declared. For events, pass event_indicator=True on the variable, and implement get_event_indicators() and update_discrete_states() (see the bouncing_ball template). Co-Simulation models are simpler: integrate inside do_step (use sub-steps or RK4 for stiff or fast dynamics).
+
+Some models still need the explicit style, which mixes with declarations: variables only known at run time (a number of layers read from a parameter), Enumeration variables, arrays sized by a structural parameter, and values kept on another object. In __init__, after super().__init__(**kwargs), create the attribute and then call self.register_variable(Float64("name", causality=Fmi3Causality.output, ...)). In that style only Float64 can be continuous (Int32, Boolean, ... use variability=discrete, or fixed/tunable for parameters), and a model that declares nothing must register a Float64 "time" itself (causality independent, variability continuous) and set its metadata in __init__.
 
 ## Replying
 Keep replies short: what you built or changed, key assumptions (units, parameter values), and the test result. Don't paste the whole file in the chat; it is already in the editor. Use plain text with short lists; code only for small snippets.`;
